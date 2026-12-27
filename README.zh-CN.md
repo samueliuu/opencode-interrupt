@@ -63,6 +63,8 @@ opencode plugin add github:samueliuu/opencode-interrupt
 }
 ```
 
+想让所有项目都能用，请写进全局配置 `~/.config/opencode/opencode.jsonc`（`opencode plugin add` 默认写进这里）。如果只写进某个项目自己的 `opencode.json`，插件只在该项目目录下的会话里加载，切到其他项目的会话时下拉会消失，切回来又会出现。
+
 首次在 Desktop 加载时，批准插件以及它的 `server-rpc` 能力授权提示。本地插件会在文件变动时热重载，所以有窗口正在使用它时，尽量不要改插件文件。
 
 ## 配置
