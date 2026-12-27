@@ -1,0 +1,26 @@
+{
+  "name": "opencode-interrupt",
+  "version": "1.0.0",
+  "description": "Queue / Steer / Interrupt delivery picker for the composer, with a true Interrupt that stops the running turn and keeps its half-finished output out of context.",
+  "license": "MIT",
+  "author": "samueliuu",
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "interrupt",
+    "steer",
+    "queue",
+    "composer"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./server.js",
+    "./server": "./server.js",
+    "./gui-experimental": "./gui/plugin.toml"
+  },
+  "files": [
+    "server.js",
+    "rpc.js",
+    "gui"
+  ]
+}
