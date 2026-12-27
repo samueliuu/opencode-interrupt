@@ -10,13 +10,24 @@ OpenCode Desktop lets you queue or steer a busy session, but there is no way to 
 
 ![Interrupt delivery picker open in the OpenCode composer toolbar](docs/dropdown.png)
 
+### Two things to know first
+
+**Interrupt is not in Settings.** Desktop's **Settings › General › Follow-up behavior** only offers Steer and Queue. There is no Interrupt option there, and the plugin does not add one. Interrupt is picked only from the composer dropdown, and that choice is saved per session.
+
+**The selected mode decides what Enter does.** While a turn is running:
+
+| Selected mode | Enter | Ctrl+Enter (one-off, dropdown unchanged) |
+| --- | --- | --- |
+| Queue | Queue the message | Steer once |
+| Steer | Steer the running turn | Queue once |
+| Interrupt | Stop the running turn now, keep that turn's AI output out of the model context, and send your message as the next turn | Steer once, without interrupting or discarding |
+
+When the session is idle, Enter just sends normally in every mode.
+
 ### Features
 
 - A compact dropdown in the composer toolbar (`composer.toolbar`, next to the model picker) with three choices: **Queue**, **Steer**, **Interrupt**. The current mode carries a check mark.
-- `Enter` follows the selected mode; `Ctrl+Enter` does the opposite once without changing the dropdown.
-  - **Queue** — Enter queues; Ctrl+Enter steers once.
-  - **Steer** — Enter steers; Ctrl+Enter queues once.
-  - **Interrupt** — Enter stops the current turn immediately and keeps that turn's AI output (half-written text, reasoning and its tool steps) out of the model's context while keeping your messages. Ctrl+Enter does a one-off Steer without interrupting or discarding.
+- **Interrupt** stops the running turn immediately and keeps that turn's AI output (half-written text, reasoning and its tool steps) out of the model's context while keeping your messages. Chat history and files on disk are untouched.
 - If you stop a turn first with Esc / Stop and then press Enter in Interrupt mode, that aborted turn's AI output is also kept out of the model's context.
 - The dropdown follows the native Build trigger styling (13 px regular text, 28 px height, native chevron).
 
@@ -106,13 +117,24 @@ OpenCode Desktop 本身可以在会话忙时排队（Queue）或插话（Steer�
 
 ![在 OpenCode 输入框底栏展开的 Interrupt 投递方式下拉](docs/dropdown.png)
 
+### 先看两件关键的事
+
+**配置页里没有 Interrupt。** Desktop 的 **设置 › 通用 › 跟进行为**（Settings › General › Follow-up behavior）只有 Steer 和 Queue 两项，没有 Interrupt，插件也不会往那里加。Interrupt 只能在输入框底栏的下拉里选，选了只对当前会话生效、按会话保存。
+
+**选完档位后，Enter 的行为会跟着变。** 会话里有正在跑的轮次时：
+
+| 所选档位 | Enter | Ctrl+Enter（临时一次，不改下拉） |
+| --- | --- | --- |
+| Queue | 排队 | 临时插话一次 |
+| Steer | 插话 | 临时排队一次 |
+| Interrupt | 立刻停掉当前轮，这一轮的 AI 输出不进模型上下文，然后把你这条消息作为下一轮发出去 | 临时插话一次，不打断、不丢弃 |
+
+会话空闲时，无论哪一档，Enter 就是正常发送。
+
 ### 功能
 
 - 输入框底栏（`composer.toolbar`，模型选择器旁边）有一个紧凑的下拉，三个选项：**Queue**、**Steer**、**Interrupt**，当前项带对勾。
-- `Enter` 按所选模式执行；`Ctrl+Enter` 临时反过来执行一次，不改下拉。
-  - **Queue** —— Enter 排队；Ctrl+Enter 临时插话一次。
-  - **Steer** —— Enter 插话；Ctrl+Enter 临时排队一次。
-  - **Interrupt** —— Enter 立刻停掉当前轮，并让这一轮的 AI 输出（写到一半的文字、思考过程以及它的工具步骤）不进入模型上下文，同时保留你发的消息。Ctrl+Enter 则临时插话一次，不打断也不丢弃。
+- **Interrupt** 立刻停掉当前轮，并让这一轮的 AI 输出（写到一半的文字、思考过程以及它的工具步骤）不进入模型上下文，同时保留你发的消息。聊天记录和磁盘上的文件不动。
 - 如果先用 Esc / Stop 停掉一轮，再在 Interrupt 模式下按 Enter，那一轮被中止的 AI 输出同样不会进入模型上下文。
 - 下拉的外观跟随原生 Build 触发器（13 px 常规字重、28 px 高、原生箭头图标）。
 
