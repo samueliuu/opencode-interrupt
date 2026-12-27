@@ -2,14 +2,14 @@
 
 English | [简体中文](README.zh-CN.md)
 
-Queue / Steer / Interrupt delivery picker for the OpenCode composer, with a true Interrupt that stops the running turn and keeps its half-finished output out of context.
+Queue / Steer / Interrupt delivery picker for the OpenCode composer, with a true Interrupt that stops the running turn and keeps its half-finished output out of the model context, and a separate mode per conversation.
 
-OpenCode Desktop lets you queue or steer a busy session, but there is no way to send a message that immediately stops the running turn without the interrupted reply leaking into the next turn's context. This plugin adds an **Interrupt** mode to the composer toolbar, alongside the native Queue and Steer behaviors.
+## What it's good for
 
-The plugin gives you two things:
-
-- **A true Interrupt third mode.** It stops the running turn now and keeps that turn's half-finished AI output (half-written text, reasoning and its tool steps) out of the model's context, while chat history and files on disk stay untouched.
-- **A delivery choice per conversation.** Native OpenCode only has one global Steer/Queue setting. This plugin lets each conversation independently pick Queue, Steer, or Interrupt and remembers that choice for the conversation. Different conversations can use different behaviors at the same time, and new conversations start from the global default. This per-conversation choice is useful even if you never use Interrupt.
+- **Course-correcting AI without anchoring it on its wrong reasoning.** When a turn goes off track, Queue makes you wait for it to finish, and Steer adds your message while the half-written reply and its reasoning stay in context, pulling the model back to its old assumption. Interrupt stops the turn at once and keeps that aborted AI output out of the model context, so your correction lands without the model patching or defending its abandoned draft.
+- **Debugging and long sessions without context pollution.** Dead-end analysis, wrong hypotheses and abandoned tool steps burn context budget and drag down later answers. Interrupt keeps the interrupted turn's AI output (text, reasoning and tool steps) out of what the model sees, while keeping your messages, the visible chat history and files on disk — so you can clean up a bad detour in place instead of starting a new session.
+- **Stopping token and tool waste immediately.** When you already know you don't want the answer being generated, Queue lets it run all the way to the end, burning tokens and calling tools along the way. Interrupt halts the current turn right now and sends your message as the next turn. If you only want to nudge it once without stopping or discarding anything, Ctrl+Enter steers once without changing the dropdown.
+- **Giving different conversations different habits.** A fast exploration chat, a long-running build agent and a careful review session often want different delivery behavior at the same time. With only one global Steer/Queue setting you keep flipping Settings back and forth and changing behavior in conversations you didn't mean to touch. Here each conversation remembers its own pick, new conversations start from the global default, and conversations you never touch simply follow Desktop's native setting.
 
 ![Interrupt delivery picker open in the OpenCode composer toolbar](docs/dropdown.png)
 
