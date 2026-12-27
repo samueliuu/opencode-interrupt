@@ -63,8 +63,6 @@ From a local folder:
 }
 ```
 
-Put the entry in your global `~/.config/opencode/opencode.jsonc` (where `opencode plugin add` writes it) so it loads in every project. If you add it only to a project's own `opencode.json`, it loads only for sessions in that project directory, and the dropdown disappears when you switch to a session in another project.
-
 On first load in Desktop, approve the plugin and its `server-rpc` capability prompt. Local plugins hot-reload on file changes, so avoid editing plugin files while a live window depends on them.
 
 ## Configuration
