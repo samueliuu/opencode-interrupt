@@ -90,6 +90,7 @@ function makeTask() {
 
 const uiMock = {
   row: (props, children) => ({ type: 'row', props, children: children || [] }),
+  col: (props, children) => ({ type: 'col', props, children: children || [] }),
   text: (content, props) => ({ type: 'text', content, props }),
   icon: (name, props) => ({ type: 'icon', name, props }),
 };
@@ -97,6 +98,11 @@ const uiMock = {
 const view = { Handler: (fn) => fn };
 const triggerOf = (node) => node.children[0];
 const labelOf = (node) => triggerOf(node).children[0].content;
+const popRow = (h, label) => {
+  const calls = h.popover.openCalls;
+  const data = calls[calls.length - 1].data;
+  return h.renderPopover(data).children.find((r) => r.props.label === label);
+};
 
 function createHarness(overrides = {}) {
   const task = makeTask();
@@ -115,12 +121,20 @@ function createHarness(overrides = {}) {
       return handler(input, o);
     },
   };
-  const menu = {
-    next: null,
-    calls: [],
-    async OpenAsync(spec) {
-      menu.calls.push(spec);
-      return menu.next;
+  const popover = {
+    openCalls: [],
+    closeCalls: 0,
+    open: false,
+    Open(spec) {
+      popover.openCalls.push(spec);
+      popover.open = true;
+    },
+    Close() {
+      popover.closeCalls++;
+      popover.open = false;
+    },
+    IsOpen() {
+      return popover.open;
     },
   };
   const composer = {
@@ -155,14 +169,18 @@ function createHarness(overrides = {}) {
     RoutedChanged: signals.sessionsRoutedChanged,
   };
   let slot = null;
+  let popoverSpec = null;
   const ctx = {
     Disposing: signals.disposing,
     CreateSignal: makeScriptSignal,
     GetService(name) {
-      return { Server, Menu: menu, Composer, Sessions }[name];
+      return { Server, Popover: popover, Composer, Sessions }[name];
     },
     AddSlot(spec) {
       slot = spec;
+    },
+    AddPopover(spec) {
+      popoverSpec = spec;
     },
   };
 
@@ -187,7 +205,11 @@ function createHarness(overrides = {}) {
     task,
     calls,
     handlers,
-    menu,
+    popover,
+    popoverSpec,
+    renderPopover(data) {
+      return popoverSpec.render(view, { data });
+    },
     composer,
     signals,
     slot,
@@ -263,8 +285,8 @@ test('explicit pick is optimistic, sends server+directory, and rolls back on fai
       }
       return Promise.resolve({ ok: true, json: { output: { mode: input.mode, explicit: true } } });
     };
-    h.menu.next = 'interrupt';
-    const press = triggerOf(h.render(p1)).props.onPress();
+    await triggerOf(h.render(p1)).props.onPress();
+    const pickInterrupt = popRow(h, 'Interrupt').props.onPress();
     await flush();
     assert.equal(labelOf(h.render(p1)), 'Interrupt');
     const setCalls = h.rpc('setMode');
@@ -274,15 +296,15 @@ test('explicit pick is optimistic, sends server+directory, and rolls back on fai
 
     serverModes.s1 = { mode: 'interrupt', explicit: true };
     setGate.resolve({ ok: true, json: { output: { mode: 'interrupt', explicit: true } } });
-    await press;
+    await pickInterrupt;
     assert.equal(labelOf(h.render(p1)), 'Interrupt');
 
     // Failed pick restores the previous explicit mode and refetches.
     const failGate = deferred();
     h.handlers.setMode = () => failGate.promise;
-    h.menu.next = 'queue';
     const getBefore = h.rpc('getMode').length;
-    const press2 = triggerOf(h.render(p1)).props.onPress();
+    await triggerOf(h.render(p1)).props.onPress();
+    const press2 = popRow(h, 'Queue').props.onPress();
     await flush();
     assert.equal(labelOf(h.render(p1)), 'Queue');
     failGate.resolve({ ok: false, status: 500, json: { error: 'boom' } });
@@ -297,8 +319,8 @@ test('explicit pick is optimistic, sends server+directory, and rolls back on fai
     await flush();
     const failGate2 = deferred();
     h.handlers.setMode = () => failGate2.promise;
-    h.menu.next = 'queue';
-    const press3 = triggerOf(h.render(p2)).props.onPress();
+    await triggerOf(h.render(p2)).props.onPress();
+    const press3 = popRow(h, 'Queue').props.onPress();
     await flush();
     assert.equal(labelOf(h.render(p2)), 'Queue');
     failGetFor = 's2';
@@ -435,19 +457,21 @@ test('menu lists three labels with the effective mode checked; explicit stays pi
     h.render(p2);
     await flush();
 
-    h.menu.next = 'interrupt';
-    const press = triggerOf(h.render(p1)).props.onPress();
-    await flush();
-    const spec = h.menu.calls[0];
+    await triggerOf(h.render(p1)).props.onPress();
+    const spec = h.popover.openCalls[0];
+    assert.equal(spec.id, 'interrupt-menu');
     assert.equal(spec.anchorKey, 'interrupt-btn-s1');
     assert.equal(spec.side, 'top');
-    assert.deepEqual(spec.items.map((i) => i.title), ['Queue', 'Steer', 'Interrupt']);
-    assert.deepEqual(spec.items.map((i) => i.checked), [false, true, false]);
-    assert.deepEqual(spec.items.map((i) => i.detail), [undefined, undefined, 'stop the turn · discard unfinished reply']);
+    const root1 = h.renderPopover(spec.data);
+    assert.deepEqual(root1.children.map((r) => r.props.label), ['Queue', 'Steer', 'Interrupt']);
+    assert.deepEqual(root1.children.map((r) => r.children.some((c) => c.type === 'icon')), [false, true, false]);
+    assert.deepEqual(root1.children.map((r) => r.props.help), [undefined, undefined, 'stop the turn · discard unfinished reply']);
+    assert.deepEqual(root1.children.map((r) => r.props.detail), [undefined, undefined, undefined]);
     const triggerProps = triggerOf(h.render(p1)).props;
     assert.equal(triggerProps.help, 'Per-chat delivery');
     assert.equal(triggerProps.helpSide, 'top');
-    await press;
+    await popRow(h, 'Interrupt').props.onPress();
+    assert.equal(h.popover.IsOpen(), false);
     assert.equal(labelOf(h.render(p1)), 'Interrupt');
 
     // Global changes to queue: untouched s2 follows, explicit s1 stays pinned.
@@ -458,10 +482,10 @@ test('menu lists three labels with the effective mode checked; explicit stays pi
     assert.equal(labelOf(h.render(p2)), 'Queue');
 
     // The menu checks the effective mode for untouched s2 (global queue).
-    h.menu.next = null;
     await triggerOf(h.render(p2)).props.onPress();
-    const spec2 = h.menu.calls[1];
-    assert.deepEqual(spec2.items.map((i) => i.checked), [true, false, false]);
+    const spec2 = h.popover.openCalls[1];
+    const root2 = h.renderPopover(spec2.data);
+    assert.deepEqual(root2.children.map((r) => r.children.some((c) => c.type === 'icon')), [true, false, false]);
     assert.equal(labelOf(h.render(p2)), 'Queue');
   } finally {
     h.restore();
