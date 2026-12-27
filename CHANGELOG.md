@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1] - 2026-12-27
+
+### Added
+
+- Hover tooltip on the composer trigger (`Per-chat delivery`) so the per-conversation scope is visible before opening the menu.
+- A short muted hint on the Interrupt row inside the dropdown (`stop · hide partial output`); Queue and Steer stay unannotated.
+
 ## [1.1.0] - 2026-12-27
 
 ### Added
@@ -37,5 +44,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Ctrl+Enter one-off alternate delivery without changing the dropdown; Esc/Stop followed by Enter in Interrupt mode also hides the aborted turn's output.
 - Per-session storage in server KV, cross-directory support, `session.move` support, and an isolated wire-level E2E suite.
 
+[1.1.1]: https://github.com/samueliuu/opencode-interrupt/releases/tag/v1.1.1
 [1.1.0]: https://github.com/samueliuu/opencode-interrupt/releases/tag/v1.1.0
 [1.0.0]: https://github.com/samueliuu/opencode-interrupt/releases/tag/v1.0.0

@@ -181,6 +181,8 @@ module.exports = plugin.defineWindow((ctx) => {
           focusable: true,
           role: 'button',
           label: 'Delivery mode: ' + LABELS[mode],
+          help: 'Per-chat delivery',
+          helpSide: 'top',
           menuTrigger: true,
           onPress: view.Handler(async () => {
             const cur = await fetchMode(sid, here);
@@ -189,7 +191,12 @@ module.exports = plugin.defineWindow((ctx) => {
               label: 'Delivery mode',
               side: 'top',
               align: 'start',
-              items: Object.entries(LABELS).map(([id, title]) => ({ id, title, checked: id === cur.mode })),
+              items: Object.entries(LABELS).map(([id, title]) => ({
+              id,
+              title,
+              checked: id === cur.mode,
+              ...(id === 'interrupt' ? { detail: 'stop · hide partial output' } : {}),
+            })),
             });
             if (!isMode(picked)) return;
             const prev = cache[sid];
