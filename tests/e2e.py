@@ -355,8 +355,24 @@ def main() -> int:
         results.append(bool(ok))
         print(f"[{'PASS' if ok else 'FAIL'}] {name} :: {detail}", flush=True)
 
+    # Plugin storage keys are namespaced `plugin:<utf-16-be hex of id>:<key>`.
+    kv_prefix = "plugin:" + "interrupt".encode("utf-16-be").hex() + ":%"
+
+    def shared_kv_keys():
+        if not SHARED_DB.exists():
+            return set()
+        con = sqlite3.connect("file:" + str(SHARED_DB).replace("\\", "/") + "?mode=ro&immutable=1", uri=True)
+        try:
+            return {r[0] for r in con.execute("SELECT key FROM kv WHERE key LIKE ?", (kv_prefix,))}
+        finally:
+            con.close()
+
     sids = []
     snap_before = snapshot_dirs()
+    # The live Desktop app may be using this plugin while the suite runs, so the shared DB
+    # can legitimately hold or gain rows for its own sessions. Leakage means rows that
+    # reference one of this run's isolated test sessions.
+    shared_kv_before = shared_kv_keys()
     try:
         start_server()
 
@@ -551,6 +567,144 @@ def main() -> int:
         check("J: session.move keeps explicit mode across locations and hooks follow (M4 regression)",
               m_at_ws == {"mode": "queue", "explicit": True} and m_at_ws2 == m_at_ws and m_followup == "queue",
               f"M@ws={m_at_ws} M@ws2={m_at_ws2} busyFollowupDelivery={m_followup}")
+
+        # K: Global follow-up layer: setFollowup drives untouched sessions; invalid input rejected
+        sidK = new_session("K"); sids.append(sidK)
+        k_initial = rpc("getMode", {"sessionID": sidK})
+        k_set_q = rpc("setFollowup", {"followup": "queue"})
+        k_after_q = rpc("getMode", {"sessionID": sidK})
+        k_set_s = rpc("setFollowup", {"followup": "steer"})
+        k_after_s = rpc("getMode", {"sessionID": sidK})
+        bad_fu_code = None
+        bad_fu_body = ""
+        try:
+            raw_req("POST", "/api/rpc/interrupt/setFollowup", {"input": {"followup": "interrupt"}}, timeout=10)
+        except urllib.error.HTTPError as e:
+            bad_fu_code = e.code
+            bad_fu_body = e.read().decode("utf-8", errors="replace")
+        check("K: setFollowup drives untouched getMode (queue/steer) and rejects invalid followup as 400",
+              k_initial == {"mode": "steer", "explicit": False}
+              and k_set_q == {"followup": "queue"} and k_after_q == {"mode": "queue", "explicit": False}
+              and k_set_s == {"followup": "steer"} and k_after_s == {"mode": "steer", "explicit": False}
+              and bad_fu_code == 400 and "rpc.invalid_input" in bad_fu_body,
+              f"initial={k_initial} q={k_after_q} s={k_after_s} badStatus={bad_fu_code}")
+
+        # L: Global follow-up = queue. Desktop sends delivery=queue on Enter and delivery=steer on
+        # Ctrl+Enter while busy. Every mode keeps its meaning and never inverts.
+        rpc("setFollowup", {"followup": "queue"})
+
+        # L0: untouched session stays native while global is queue
+        sidL0 = new_session("L0"); sids.append(sidL0)
+        http("POST", f"/api/session/{sidL0}/prompt", {"text": "CMD_SLEEP_TOOL", "delivery": "steer"})
+        time.sleep(2.5)
+        l0_enter = http("POST", f"/api/session/{sidL0}/prompt", {"text": "L0 enter", "delivery": "queue"}).get("delivery")
+        l0_ctrl = http("POST", f"/api/session/{sidL0}/prompt", {"text": "L0 ctrl", "delivery": "steer"}).get("delivery")
+        check("L0: global=queue untouched session keeps native delivery (Enter queue, Ctrl steer)",
+              l0_enter == "queue" and l0_ctrl == "steer",
+              f"enter(queue)->{l0_enter} ctrl(steer)->{l0_ctrl}")
+
+        # L1: explicit Interrupt + plain Enter (delivery=queue) interrupts and drops partial AI output
+        sidL1 = new_session("L1"); sids.append(sidL1)
+        rpc("setMode", {"sessionID": sidL1, "mode": "interrupt"})
+        i_l1 = wire_count()
+        http("POST", f"/api/session/{sidL1}/prompt", {"text": "CMD_SLOW_STORY write dragons", "delivery": "steer"})
+        time.sleep(2.0)
+        t0 = time.time()
+        l1_resp = http("POST", f"/api/session/{sidL1}/prompt", {"text": "CMD_PINEAPPLE stop now", "delivery": "queue"})
+        t_l1 = time.time() - t0
+        wl1 = wait_wire(i_l1, "CMD_PINEAPPLE")
+        l1_msgs = wl1["messages"] if wl1 else []
+        l1_str = json.dumps(l1_msgs, ensure_ascii=False)
+        ok_pair_l1, pair_l1 = pairing_ok(l1_msgs)
+        check("L1: global=queue Interrupt Enter (delivery=queue) interrupts and drops partial story from wire",
+              wl1 is not None and t_l1 < 5 and l1_resp.get("delivery") == "steer"
+              and "DRAGON_HALF_TOKEN" not in l1_str and non_sys_roles(l1_msgs) == ["user", "user"] and ok_pair_l1,
+              f"delivery={l1_resp.get('delivery')} adm={t_l1:.2f}s roles={non_sys_roles(l1_msgs)} leaked={'DRAGON_HALF_TOKEN' in l1_str} pair={pair_l1}")
+
+        # L2: explicit Interrupt + Ctrl+Enter (delivery=steer) steers once without interrupt/discard
+        sidL2 = new_session("L2"); sids.append(sidL2)
+        rpc("setMode", {"sessionID": sidL2, "mode": "interrupt"})
+        http("POST", f"/api/session/{sidL2}/prompt", {"text": "CMD_FOREST write long forest story", "delivery": "steer"})
+        time.sleep(2.0)
+        t_ctrl2 = time.time()
+        l2_resp = http("POST", f"/api/session/{sidL2}/prompt", {"text": "CMD_MENTION_RED add red", "delivery": "steer"})
+        l2_wire = None
+        for _ in range(200):
+            for c in wire_calls_since(0):
+                if c["ts"] >= t_ctrl2 - 1 and "CMD_MENTION_RED" in c["last_user"]:
+                    l2_wire = c
+            if l2_wire:
+                break
+            time.sleep(0.1)
+        time.sleep(1)
+        l2_ctx = http("GET", f"/api/session/{sidL2}/context")
+        l2_aborted = [m for m in l2_ctx if m.get("type") == "assistant" and m.get("error")]
+        l2_str = json.dumps(l2_wire["messages"], ensure_ascii=False) if l2_wire else ""
+        l2_pair = pairing_ok(l2_wire["messages"])[0] if l2_wire else False
+        check("L2: global=queue Interrupt Ctrl+Enter (delivery=steer) steers once without interrupt, keeps story",
+              l2_resp.get("delivery") == "steer" and not l2_aborted and l2_wire is not None
+              and "FOREST_HALF_TOKEN" in l2_str and l2_pair
+              and rpc("getMode", {"sessionID": sidL2}) == {"mode": "interrupt", "explicit": True},
+              f"delivery={l2_resp.get('delivery')} aborted={len(l2_aborted)} storyKept={'FOREST_HALF_TOKEN' in l2_str} pair={l2_pair}")
+
+        # L3: Queue mode with global=queue: Enter(queue)->queue, Ctrl(steer)->steer
+        sidL3 = new_session("L3"); sids.append(sidL3)
+        rpc("setMode", {"sessionID": sidL3, "mode": "queue"})
+        http("POST", f"/api/session/{sidL3}/prompt", {"text": "CMD_SLEEP_TOOL", "delivery": "steer"})
+        time.sleep(2.5)
+        l3_enter = http("POST", f"/api/session/{sidL3}/prompt", {"text": "L3 enter", "delivery": "queue"}).get("delivery")
+        l3_ctrl = http("POST", f"/api/session/{sidL3}/prompt", {"text": "L3 ctrl", "delivery": "steer"}).get("delivery")
+        l3_mode = rpc("getMode", {"sessionID": sidL3})
+        check("L3: global=queue Queue mode keeps Enter queue and Ctrl+Enter steer once",
+              l3_enter == "queue" and l3_ctrl == "steer" and l3_mode == {"mode": "queue", "explicit": True},
+              f"enter(queue)->{l3_enter} ctrl(steer)->{l3_ctrl} mode={l3_mode}")
+
+        # L4: Steer mode with global=queue: Enter(queue)->steer, Ctrl(steer)->queue
+        sidL4 = new_session("L4"); sids.append(sidL4)
+        rpc("setMode", {"sessionID": sidL4, "mode": "steer"})
+        http("POST", f"/api/session/{sidL4}/prompt", {"text": "CMD_SLEEP_TOOL", "delivery": "steer"})
+        time.sleep(2.5)
+        l4_enter = http("POST", f"/api/session/{sidL4}/prompt", {"text": "L4 enter", "delivery": "queue"}).get("delivery")
+        l4_ctrl = http("POST", f"/api/session/{sidL4}/prompt", {"text": "L4 ctrl", "delivery": "steer"}).get("delivery")
+        l4_mode = rpc("getMode", {"sessionID": sidL4})
+        check("L4: global=queue Steer mode keeps Enter steer and Ctrl+Enter queue once",
+              l4_enter == "steer" and l4_ctrl == "queue" and l4_mode == {"mode": "steer", "explicit": True},
+              f"enter(queue)->{l4_enter} ctrl(steer)->{l4_ctrl} mode={l4_mode}")
+
+        # M: explicit picks stay pinned when global changes; untouched + new sessions follow global
+        rpc("setFollowup", {"followup": "steer"})
+        sidM1 = new_session("M_untouched"); sids.append(sidM1)
+        sidM2 = new_session("M_pinned"); sids.append(sidM2)
+        rpc("setMode", {"sessionID": sidM2, "mode": "steer"})
+        m1_s = rpc("getMode", {"sessionID": sidM1})
+        m2_s = rpc("getMode", {"sessionID": sidM2})
+        rpc("setFollowup", {"followup": "queue"})
+        sidM3 = new_session("M_new"); sids.append(sidM3)
+        m1_q = rpc("getMode", {"sessionID": sidM1})
+        m2_q = rpc("getMode", {"sessionID": sidM2})
+        m3_q = rpc("getMode", {"sessionID": sidM3})
+        rpc("setFollowup", {"followup": "steer"})
+        m1_s2 = rpc("getMode", {"sessionID": sidM1})
+        m2_s2 = rpc("getMode", {"sessionID": sidM2})
+        check("M: explicit pick stays pinned across global changes; untouched and new sessions follow global",
+              m1_s == {"mode": "steer", "explicit": False} and m2_s == {"mode": "steer", "explicit": True}
+              and m1_q == {"mode": "queue", "explicit": False} and m2_q == {"mode": "steer", "explicit": True}
+              and m3_q == {"mode": "queue", "explicit": False}
+              and m1_s2 == {"mode": "steer", "explicit": False} and m2_s2 == {"mode": "steer", "explicit": True},
+              f"steer: M1={m1_s} M2={m2_s}; queue: M1={m1_q} M2={m2_q} M3new={m3_q}; back: M1={m1_s2} M2={m2_s2}")
+
+        # N: global followup persists across server restart (KV); restore steer at the end
+        rpc("setFollowup", {"followup": "queue"})
+        stop_server()
+        start_server()
+        n_untouched = rpc("getMode", {"sessionID": sidM1})
+        n_pinned = rpc("getMode", {"sessionID": sidM2})
+        n_restore = rpc("setFollowup", {"followup": "steer"})
+        n_after = rpc("getMode", {"sessionID": sidM1})
+        check("N: global followup persists across server restart and restores to steer",
+              n_untouched == {"mode": "queue", "explicit": False} and n_pinned == {"mode": "steer", "explicit": True}
+              and n_restore == {"followup": "steer"} and n_after == {"mode": "steer", "explicit": False},
+              f"afterRestart untouched={n_untouched} pinned={n_pinned} restored={n_after}")
     finally:
         for sid in sids:
             try:
@@ -568,19 +722,22 @@ def main() -> int:
         remove_tree(lab)
         print("lab dir removed:", not lab.exists())
 
-        # Verify zero residue in user's shared global DB
+        # Verify the test run left no residue in the user's shared global DB
         if SHARED_DB.exists():
             con = sqlite3.connect("file:" + str(SHARED_DB).replace("\\", "/") + "?mode=ro&immutable=1", uri=True)
-            # Plugin storage keys are namespaced `plugin:<utf-16-be hex of id>:<key>`.
-            kv_prefix = "plugin:" + "interrupt".encode("utf-16-be").hex() + ":%"
-            kv_cnt = con.execute("SELECT COUNT(*) FROM kv WHERE key LIKE ?", (kv_prefix,)).fetchone()[0]
+            shared_kv_after = {r[0] for r in con.execute("SELECT key FROM kv WHERE key LIKE ?", (kv_prefix,))}
             s_cnt = 0
             for sid in sids:
                 s_cnt += con.execute("SELECT COUNT(*) FROM session WHERE id = ?", (sid,)).fetchone()[0]
             con.close()
+            leaked_kv = sorted(k for k in shared_kv_after if any(sid in k for sid in sids))
             new_snaps = snapshot_dirs() - snap_before
-            print(f"shared residue check: kv rows={kv_cnt} (want 0), test sessions={s_cnt} (want 0), new snapshot dirs={len(new_snaps)} (want 0)")
-            results.append(kv_cnt == 0 and s_cnt == 0 and not new_snaps)
+            print(
+                f"shared residue check: plugin kv rows before={len(shared_kv_before)} after={len(shared_kv_after)} "
+                f"new={len(shared_kv_after - shared_kv_before)} referencing test sessions={len(leaked_kv)} (want 0), "
+                f"test sessions={s_cnt} (want 0), new snapshot dirs={len(new_snaps)} (want 0)"
+            )
+            results.append(not leaked_kv and s_cnt == 0 and not new_snaps)
 
     print(f"SUMMARY: {sum(results)}/{len(results)} passed")
     return 0 if results and all(results) else 1
