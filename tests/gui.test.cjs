@@ -443,7 +443,7 @@ test('menu lists three labels with the effective mode checked; explicit stays pi
     assert.equal(spec.side, 'top');
     assert.deepEqual(spec.items.map((i) => i.title), ['Queue', 'Steer', 'Interrupt']);
     assert.deepEqual(spec.items.map((i) => i.checked), [false, true, false]);
-    assert.deepEqual(spec.items.map((i) => i.detail), [undefined, undefined, 'stop · hide partial output']);
+    assert.deepEqual(spec.items.map((i) => i.detail), [undefined, undefined, 'stop the turn · discard unfinished reply']);
     const triggerProps = triggerOf(h.render(p1)).props;
     assert.equal(triggerProps.help, 'Per-chat delivery');
     assert.equal(triggerProps.helpSide, 'top');

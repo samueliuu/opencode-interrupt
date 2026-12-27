@@ -195,7 +195,7 @@ module.exports = plugin.defineWindow((ctx) => {
               id,
               title,
               checked: id === cur.mode,
-              ...(id === 'interrupt' ? { detail: 'stop · hide partial output' } : {}),
+              ...(id === 'interrupt' ? { detail: 'stop the turn · discard unfinished reply' } : {}),
             })),
             });
             if (!isMode(picked)) return;
