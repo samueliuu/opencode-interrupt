@@ -1,16 +1,25 @@
 import { rpcDefinition } from './rpc.js';
 
-// Interrupt: per-session Queue / Steer / Interrupt delivery modes.
-// Only sessions explicitly set via dropdown/RPC are touched; all others stay stock.
+// Interrupt: per-conversation Queue / Steer / Interrupt delivery modes.
+// Two layers:
+// - Global: Desktop's Settings > General > Follow-up behavior (steer | queue). The window
+//   half reads it live and reports it here; it is the default for every conversation that
+//   has not picked a mode in the dropdown, and new conversations start from it.
+// - Conversation: an explicit dropdown pick stored per session overrides the global value
+//   for that session only.
 // State lives in global KV under per-session keys so it never diverges across
 // per-directory plugin instances and follows a session if it moves directories.
 
 const MODES = new Set(['queue', 'steer', 'interrupt']);
+const FOLLOWUPS = new Set(['steer', 'queue']);
 const SWAP = { queue: 'steer', steer: 'queue' };
 const MAX_DISCARD = 500;
 
+const FOLLOWUP_KEY = 'global/followup';
 const modeKey = (sid) => `mode/${sid}`;
 const discardKey = (sid) => `discard/${sid}`;
+
+const normalizeFollowup = (v) => (v === 'queue' ? 'queue' : 'steer');
 
 // Drop selected assistant messages plus any tool results left without their call.
 function withoutDiscarded(messages, dropIds) {
@@ -35,7 +44,10 @@ function withoutDiscarded(messages, dropIds) {
 export default {
   id: 'interrupt',
   async setup(ctx) {
-    const followup = ctx.options?.followup === 'queue' ? 'queue' : 'steer';
+    async function getFollowup() {
+      const v = await ctx.storage.get(FOLLOWUP_KEY).catch(() => undefined);
+      return normalizeFollowup(v);
+    }
 
     async function getMode(sessionID) {
       const m = await ctx.storage.get(modeKey(sessionID)).catch(() => undefined);
@@ -49,11 +61,13 @@ export default {
 
     const promptHook = await ctx.session.hook('prompt', async (event) => {
       const { sessionID } = event;
-      const mode = sessionID && event.prompt ? await getMode(sessionID) : undefined;
+      if (!sessionID || !event.prompt) return;
+      const [mode, followup] = await Promise.all([getMode(sessionID), getFollowup()]);
       if (!mode) return;
 
-      // Desktop sends followup on plain Enter and its opposite on Ctrl+Enter while busy.
-      const alternate = (event.delivery === 'queue' ? 'queue' : 'steer') !== followup;
+      // Desktop sends the global follow-up behavior on plain Enter and its opposite on
+      // Ctrl+Enter while busy. The window half keeps global/followup current.
+      const alternate = normalizeFollowup(event.delivery) !== followup;
 
       if (mode !== 'interrupt') {
         event.delivery = alternate ? SWAP[mode] : mode;
@@ -100,13 +114,18 @@ export default {
 
     const rpc = await ctx.rpc.register(rpcDefinition, {
       getMode: async ({ sessionID }) => {
-        const m = await getMode(String(sessionID));
-        return { mode: m ?? followup, explicit: m !== undefined };
+        const [m, f] = await Promise.all([getMode(String(sessionID)), getFollowup()]);
+        return { mode: m ?? f, explicit: m !== undefined };
       },
       setMode: async ({ sessionID, mode }) => {
         if (!sessionID || !MODES.has(mode)) throw new Error('Invalid sessionID or mode');
         await ctx.storage.set(modeKey(sessionID), mode);
         return { mode, explicit: true };
+      },
+      setFollowup: async ({ followup }) => {
+        if (!FOLLOWUPS.has(followup)) throw new Error('Invalid followup');
+        await ctx.storage.set(FOLLOWUP_KEY, followup);
+        return { followup };
       },
     });
 
