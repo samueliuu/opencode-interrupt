@@ -8,6 +8,8 @@ Queue / Steer / Interrupt delivery picker for the OpenCode composer, with a true
 
 OpenCode Desktop lets you queue or steer a busy session, but there is no way to send a message that immediately stops the running turn without the interrupted reply leaking into the next turn's context. This plugin adds an **Interrupt** mode to the composer toolbar, alongside the native Queue and Steer behaviors.
 
+![Interrupt delivery picker open in the OpenCode composer toolbar](docs/dropdown.png)
+
 ### Features
 
 - A compact dropdown in the composer toolbar (`composer.toolbar`, next to the model picker) with three choices: **Queue**, **Steer**, **Interrupt**. The current mode carries a check mark.
@@ -101,6 +103,8 @@ MIT
 给 OpenCode 输入框底栏加一个 Queue / Steer / Interrupt 投递方式选择器；其中真正的 Interrupt 会立刻停掉当前轮，并让这一轮说到一半的 AI 输出不进入后续上下文。
 
 OpenCode Desktop 本身可以在会话忙时排队（Queue）或插话（Steer），但没有一种方式能发一条消息立刻停掉当前轮，同时又不让被打断的半截回复漏进下一轮上下文。这个插件在输入框底栏加入 **Interrupt** 模式，和原生的 Queue、Steer 行为并列。
+
+![在 OpenCode 输入框底栏展开的 Interrupt 投递方式下拉](docs/dropdown.png)
 
 ### 功能
 
